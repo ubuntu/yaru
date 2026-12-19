@@ -472,6 +472,14 @@ foreach flavour: icon_flavors
   endif
 endforeach
 
+run_target('render-cursors',
+  command: [
+    render_wrappers,
+    find_program('src' / 'cursors' / 'render-cursors.py'),
+  ],
+  env: ['NO_AT_BRIDGE=1'],
+)
+
 alias_target('render-icons', render_targets)
 alias_target('render+symlink-icons', render_and_symlink_targets)
 alias_target('symlink-icons', symlink_targets)
