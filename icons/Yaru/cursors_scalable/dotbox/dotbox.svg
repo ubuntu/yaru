@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <filter id="dotbox-blur1" x="-0.1133" y="-0.1133" width="1.2267" height="1.2267">
+      <feGaussianBlur stdDeviation="0.85" />
+    </filter>
+    <filter id="dotbox-blur2" x="-0.2147" y="-0.2147" width="1.4295" height="1.4295">
+      <feGaussianBlur stdDeviation="1.7" />
+    </filter>
+    <linearGradient id="dotbox-fill1" x1="170" y1="-81" x2="186" y2="-81" gradientTransform="rotate(-90,178.5,-69.5)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+  </defs>
+  <g id="dotbox-shadows">
+    <g transform="translate(-168 80)">
+      <path d="m 170.438,-76.594 v 18 h 0.5 17.5 v -18 z m 2,2 h 6.0625 v 1.96875 h 2 V -74.594 h 5.9375 v 6.03125 h -1.875 v 2 h 1.875 v 5.96875 h -5.9375 v -1.90625 h -2 v 1.90625 h -6.0625 v -5.96875 h 2 v -2 h -2 z" display="block" opacity="0.6" fill="#000000" filter="url(#dotbox-blur1)" />
+      <path d="m 169.938,-78.094 v 19 h 1 18 v -19 z m 3,3 h 5.0625 v 1.96875 h 3 V -75.094 h 4.9375 v 5.03125 h -1.875 v 3 h 1.875 v 4.96875 h -4.9375 v -1.90625 h -3 v 1.90625 h -5.0625 v -4.96875 h 2 v -3 h -2 z" display="block" opacity="0.2" fill="#000000" stroke-width="2" filter="url(#dotbox-blur2)" />
+    </g>
+  </g>
+  <g id="dotbox-shapes">
+    <g transform="translate(-168 80)">
+      <g transform="translate(1,1)">
+        <path d="m 170,-61 h 17 v -17 h -17 z m 1,-16 h 7 v 2 h 1 v -2 h 7 v 7 h -2 v 1 h 2 v 7 h -7 v -2 h -1 v 2 h -7 v -7 h 2 v -1 h -2 z" display="block" fill="#000000" stroke="#ffffff" stroke-width="2" />
+        <path d="m 170,-61 h 17 v -17 h -17 z m 1,-16 h 7 v 2 h 1 v -2 h 7 v 7 h -2 v 1 h 2 v 7 h -7 v -2 h -1 v 2 h -7 v -7 h 2 v -1 h -2 z" display="block" fill="url(#dotbox-fill1)" stroke-width="2" />
+      </g>
+    </g>
+  </g>
+</svg>

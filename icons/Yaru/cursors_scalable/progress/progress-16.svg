@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="30" height="30" viewBox="0 0 30 30">
+  <defs>
+    <filter id="default-blur1" x="-0.1367" y="-0.086" width="1.2734" height="1.1721">
+      <feGaussianBlur stdDeviation="0.6278" />
+    </filter>
+    <filter id="default-blur2" x="-0.2366" y="-0.1568" width="1.4732" height="1.3136">
+      <feGaussianBlur stdDeviation="1.2555" />
+    </filter>
+    <linearGradient id="default-fill1" x1="24.245115" y1="-366.069" x2="40.245117" y2="-366.069" gradientTransform="rotate(-90,31.657226,-357.41211)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+    <g id="default-shadows">
+      <g transform="translate(-24 368)">
+        <g>
+          <path d="m 27.499657,-363.52148 v 15.67211 l 3.465812,-3.53767 1.770516,4.4261 c 0.171779,0.42931 0.501901,0.73887 0.871094,0.86914 0.370022,0.13057 0.759426,0.0983 1.095703,-0.041 0.336277,-0.13935 0.633513,-0.39208 0.802734,-0.7461 0.169222,-0.35401 0.183512,-0.80661 0,-1.23242 l 0.0039,0.006 -1.824219,-4.40234 4.837891,0.0117 z" opacity="0.6" fill="#000000" fill-rule="evenodd" filter="url(#default-blur1)" />
+          <path d="m 26.999657,-365.72852 v 17.97522 l 3.738777,-3.67998 1.530754,3.65398 c 0.21788,0.54748 0.670305,0.98122 1.171875,1.15821 0.50157,0.17699 1.013726,0.13324 1.453125,-0.0488 0.439399,-0.18208 0.833118,-0.51231 1.0625,-0.99219 0.229383,-0.47988 0.241024,-1.10731 0.0078,-1.64844 l -1.53125,-3.69531 5.300781,0.0117 z" opacity="0.2" fill="#000000" fill-rule="evenodd" stroke-width="2" filter="url(#default-blur2)" />
+        </g>
+      </g>
+    </g>
+    <g id="default-shapes">
+      <g transform="translate(-24 368)">
+        <g transform="translate(0.99965653,2)">
+          <path d="m 26,-367.72852 v 18 l 3.742187,-3.74023 1.53125,3.69727 c 0.223675,0.54007 0.671618,0.9677 1.169922,1.14453 0.498305,0.17682 1.010021,0.13312 1.449219,-0.0488 0.439208,-0.18193 0.83129,-0.51285 1.058594,-0.99024 0.227304,-0.47738 0.241155,-1.09464 0.01758,-1.63476 L 33.4375,-355 h 5.291016 z" fill="#ffffff" fill-rule="evenodd" />
+          <path d="m 27.000343,-365.31445 -3.46e-4,13.17245 3.092946,-3.0926 2.1048,5.0813 c 0.517545,1.24943 2.365223,0.48404 1.8477,-0.7654 l -2.1047,-5.0813 4.3736,2.3e-4 z" fill="url(#default-fill1)" fill-rule="evenodd" stroke-width="2" />
+        </g>
+      </g>
+    </g>
+    <filter id="progress-blur1" x="-0.202" y="-0.202" width="1.404" height="1.404">
+      <feGaussianBlur stdDeviation="0.9699" />
+    </filter>
+    <filter id="progress-blur2" x="-0.4383" y="-0.4383" width="1.8767" height="1.8767">
+      <feGaussianBlur stdDeviation="1.6" />
+    </filter>
+    <linearGradient id="progress-disc" gradientUnits="userSpaceOnUse" x1="19.5" y1="16.5" x2="19.5" y2="2.5">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+  </defs>
+  <g id="progress-shadows">
+    <use xlink:href="#default-shadows" transform="translate(-1 5)" />
+    <circle cx="19.4997" cy="10.4717" r="7" opacity="0.6" fill="#000000" stroke="#000000" filter="url(#progress-blur1)" />
+    <circle cx="19.5208" cy="9.4966" r="5.5208" opacity="0.2" fill="#000000" stroke="#000000" stroke-width="2" filter="url(#progress-blur2)" />
+  </g>
+  <g id="progress-shapes">
+    <use xlink:href="#default-shapes" transform="translate(-1 5)" />
+    <circle cx="19.5" cy="9.5" r="7" fill="url(#progress-disc)" stroke="#fff" />
+  </g>
+  <g id="progress-busy" transform="rotate(90 19.5 9.5)">
+    <path d="m 37,-25.914062 v 1.015625 c 2.327756,0.475151 3.999742,2.522681 4,4.898437 -9.3e-4,0.537883 -0.08865,1.072093 -0.259766,1.582031 l 0.869141,0.501953 C 41.862264,-18.58198 41.994537,-19.287658 42,-20 c -9.84e-4,-2.927057 -2.113883,-5.42622 -5,-5.914062 z m -2,0.0059 c -2.883935,0.487471 -4.99616,2.983362 -5,5.908203 0.0055,0.712342 0.137736,1.41802 0.390625,2.083984 l 0.869141,-0.501953 C 31.088646,-18.927907 31.00093,-19.462117 31,-20 c 0.0067,-2.370618 1.677267,-4.41065 4,-4.884766 z m -2.730469,9.214844 -0.886719,0.513672 C 32.52053,-14.801854 34.213154,-14.002798 36,-14 c 1.786846,-0.0028 3.47947,-0.801854 4.617187,-2.179687 l -0.886718,-0.513672 C 38.785915,-15.621997 37.428273,-15.005728 36,-15 c -1.428273,-0.0057 -2.785915,-0.621997 -3.730469,-1.693359 z" transform="translate(-10.1471 25.9706) scale(0.8235) rotate(6 36 -20)" fill="#ffffff" />
+  </g>
+</svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <filter id="right_tee-blur1" x="-0.12" y="-0.1059" width="1.24" height="1.2118">
+      <feGaussianBlur stdDeviation="0.75" />
+    </filter>
+    <filter id="right_tee-blur2" x="-0.225" y="-0.2" width="1.45" height="1.4">
+      <feGaussianBlur stdDeviation="1.5" />
+    </filter>
+    <linearGradient id="right_tee-fill1" x1="364" y1="276" x2="380" y2="276" gradientTransform="rotate(-90,176,80)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+    <linearGradient id="right_tee-fill2" x1="364" y1="264" x2="380" y2="264" gradientTransform="rotate(-90,176,80)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+  </defs>
+  <g id="right_tee-shadows">
+    <g transform="translate(-360 128)">
+      <path d="m 376.5,-123.5 v 0.5 6.5 h -12 v 3 h 12 v 7 h 3 v -7.5 -2 -7.5 z m 1,1 h 1 v 6.5 2 6.5 h -1 v -7 h -12 v -1 h 12 z" opacity="0.6" fill="#000000" stroke-linecap="round" filter="url(#right_tee-blur1)" />
+      <path d="m 376,-125 v 1 6 h -12 v 4 h 12 v 7 h 4 v -8 -2 -8 z" opacity="0.2" fill="#000000" stroke-width="2" stroke-linecap="round" filter="url(#right_tee-blur2)" />
+    </g>
+  </g>
+  <g id="right_tee-shapes">
+    <g transform="translate(-360 128)">
+      <g>
+        <path d="m 377,-124 v 7 h -12 v 2 h 12 v 7 h 2 v -7 -2 -7 z" fill="url(#right_tee-fill1)" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+        <path d="m 377,-124 v 7 h -12 v 2 h 12 v 7 h 2 v -7 -2 -7 z" fill="url(#right_tee-fill2)" stroke-width="2" stroke-linecap="round" />
+      </g>
+    </g>
+  </g>
+</svg>
