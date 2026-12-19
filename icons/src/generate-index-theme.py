@@ -81,6 +81,10 @@ if __name__ == '__main__':
         rel_path = os.path.relpath(icon, src_dir)
         [directory, _] = rel_path.rsplit('/', 1)
 
+        # SVG cursors are not icons, and index.theme must not list them
+        if directory.split('/')[0] == 'cursors_scalable':
+            continue
+
         if (directory not in args.exclude_directory and
             directory.split('/')[-1] not in args.exclude_context):
             directories.add(directory)
