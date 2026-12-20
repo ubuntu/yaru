@@ -343,7 +343,7 @@ def main() -> None:
         for stem in cursor.stems:
             exports[scalable / cursor.name / f'{stem}.svg'] = widths
 
-    with tempfile.TemporaryDirectory() as output:
+    with tempfile.TemporaryDirectory(dir=HERE, prefix='render-') as output:
         images = render(exports, Path(output))
 
     recreate(bitmaps)
