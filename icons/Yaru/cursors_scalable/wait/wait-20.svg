@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <filter id="wait-blur1" x="-0.1663" y="-0.1663" width="1.3327" height="1.3327">
+      <feGaussianBlur stdDeviation="0.9699" />
+    </filter>
+    <filter id="wait-blur2" x="-0.3447" y="-0.3447" width="1.6894" height="1.6894">
+      <feGaussianBlur stdDeviation="1.6" />
+    </filter>
+    <linearGradient id="wait-disc" gradientUnits="userSpaceOnUse" x1="12" y1="20.5" x2="12" y2="3.5">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+  </defs>
+  <g id="wait-shadows">
+    <circle cx="11.9997" cy="12.9717" r="8.5" opacity="0.6" fill="#000000" stroke="#000000" filter="url(#wait-blur1)" />
+    <circle cx="12.0208" cy="11.9966" r="7.0208" opacity="0.2" fill="#000000" stroke="#000000" stroke-width="2" filter="url(#wait-blur2)" />
+  </g>
+  <g id="wait-shapes">
+    <circle cx="12" cy="12" r="8.5" fill="url(#wait-disc)" stroke="#fff" />
+  </g>
+  <g id="wait-busy" transform="rotate(114 12 12)">
+    <path d="m 37,-25.914062 v 1.015625 c 2.327756,0.475151 3.999742,2.522681 4,4.898437 -9.3e-4,0.537883 -0.08865,1.072093 -0.259766,1.582031 l 0.869141,0.501953 C 41.862264,-18.58198 41.994537,-19.287658 42,-20 c -9.84e-4,-2.927057 -2.113883,-5.42622 -5,-5.914062 z m -2,0.0059 c -2.883935,0.487471 -4.99616,2.983362 -5,5.908203 0.0055,0.712342 0.137736,1.41802 0.390625,2.083984 l 0.869141,-0.501953 C 31.088646,-18.927907 31.00093,-19.462117 31,-20 c 0.0067,-2.370618 1.677267,-4.41065 4,-4.884766 z m -2.730469,9.214844 -0.886719,0.513672 C 32.52053,-14.801854 34.213154,-14.002798 36,-14 c 1.786846,-0.0028 3.47947,-0.801854 4.617187,-2.179687 l -0.886718,-0.513672 C 38.785915,-15.621997 37.428273,-15.005728 36,-15 c -1.428273,-0.0057 -2.785915,-0.621997 -3.730469,-1.693359 z" transform="translate(-24 32) rotate(6 36 -20)" fill="#ffffff" />
+  </g>
+</svg>

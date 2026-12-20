@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <filter id="cross-blur1" x="-0.1137" y="-0.1137" width="1.2274" height="1.2274">
+      <feGaussianBlur stdDeviation="0.9" />
+    </filter>
+    <filter id="cross-blur2" x="-0.2274" y="-0.2274" width="1.4547" height="1.4547">
+      <feGaussianBlur stdDeviation="1.8" />
+    </filter>
+    <linearGradient id="cross-fill1" x1="26" y1="-80" x2="42" y2="-80" gradientTransform="rotate(-90,35,-69)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+  </defs>
+  <g id="cross-shadows">
+    <g transform="translate(-24 80)">
+      <path d="m 34.5,-76.5 v 0.5 7.5 h -8 v 3 h 8 v 8 h 3 v -8 h 8 v -3 h -8 v -8 z m 1,1 h 1 v 8 h 8 v 1 h -8 v 8 h -1 v -8 h -8 v -1 h 8 z" opacity="0.6" fill="#000000" stroke-linecap="round" filter="url(#cross-blur1)" />
+      <path d="m 34.5,-76.5 v 0.5 7.5 h -8 v 3 h 8 v 8 h 3 v -8 h 8 v -3 h -8 v -8 z m 1,1 h 1 v 8 h 8 v 1 h -8 v 8 h -1 v -8 h -8 v -1 h 8 z" opacity="0.2" fill="#000000" stroke-linecap="round" filter="url(#cross-blur2)" />
+    </g>
+  </g>
+  <g id="cross-shapes">
+    <g transform="translate(-24 80)">
+      <g transform="translate(1,1)">
+        <path d="m 34,-78 v 8 h -8 v 2 h 8 v 8 h 2 v -8 h 8 v -2 h -8 v -8 z" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+        <path d="m 34,-78 v 8 h -8 v 2 h 8 v 8 h 2 v -8 h 8 v -2 h -8 v -8 z" fill="url(#cross-fill1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
+    </g>
+  </g>
+</svg>

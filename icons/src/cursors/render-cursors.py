@@ -1,913 +1,387 @@
 #!/usr/bin/env python3
 #
-# SVGSlice
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 3 of the License, or
+# (at your option) any later version.
 #
-# Released under the GNU General Public License, version 2.
-# Email Lee Braiden of Digital Unleashed at lee.b@digitalunleashed.com
-# with any questions, suggestions, patches, or general uncertainties
-# regarding this software.
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
 #
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-usageMsg = """You need to add a layer called "slices", and draw rectangles on it to represent the areas that should be saved as slices.  It helps when drawing these rectangles if you make them translucent.
+# Render the cursor theme from source-cursors.svg and aliases.list
 
-If you name these slices using the "id" field of Inkscape's built-in XML editor, that name will be reflected in the slice filenames.
-
-Please remember to HIDE the slices layer before exporting, so that the rectangles themselves are not drawn in the final image slices."""
-
-# How it works:
-#
-# Basically, svgslice just parses an SVG file, looking for the tags that define
-# the slices should be, and saves them in a list of rectangles.  Next, it generates
-# an XHTML file, passing that out stdout to Inkscape.  This will be saved by inkscape
-# under the name chosen in the save dialog.  Finally, it calls
-# inkscape again to render each rectangle as a slice.
-#
-# Currently, nothing fancy is done to layout the XHTML file in a similar way to the
-# original document, so the generated pages is essentially just a quick way to see
-# all of the slices in once place, and perhaps a starting point for more layout work.
-#
-
-import argparse
-import logging
-from xml.sax import saxutils, make_parser, SAXParseException, handler, xmlreader
-from xml.sax.handler import feature_namespaces
-import os, sys, tempfile, shutil, subprocess
-import re
-from threading import Thread
-from PIL import Image
-import multiprocessing
+import copy
 import io
+import json
+import logging
+import math
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import NamedTuple
+
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+THEME = HERE.parents[1] / 'Yaru'
+NOMINAL_SIZE = 24
+SIZES = (24, 32, 48, 64, 96)
+# Spinner frames per turn, and ms per frame
+FRAMES = 60
+DELAY = 16
+THUMBNAIL = 32
+
+SVG = '{http://www.w3.org/2000/svg}'
+XLINK = '{http://www.w3.org/1999/xlink}'
+LABEL = '{http://www.inkscape.org/namespaces/inkscape}label'
+
+# Image of a frame by its width
+Frame = dict[int, Image.Image]
+
+log = logging.getLogger('render-cursors')
 
 
-MODE_HOTSPOTS = ["hotspots"]
-MODE_INVERT = ["invert"]
-MODE_SHADOWS = ["shadows"]
-MODE_SLICES = ["slices"]
-RENDERERS = []
-SCALE_PAIRS = [(1.25, "s1"), (1.50, "s2")]
-SIZES = [24, 32, 48, 64, 96]
-SVG_HOTSPOT_WORKING_COPY = "hotspot-working-copy.svg"
-SVG_WORKING_COPY = "working-copy.svg"
+class Cursor(NamedTuple):
+    name: str
+    hotspot: tuple[float, float]
+    canvas: float
+    # One SVG per frame
+    frames: list[str]
 
-debug = logging.debug
-error = logging.error
-info = logging.info
-warning = logging.warning
+    @property
+    def animated(self) -> bool:
+        return len(self.frames) > 1
 
+    @property
+    def extension(self) -> str:
+        return '.ani' if self.animated else '.cur'
 
-def fatal(msg):
-    logging.critical(msg)
-    sys.exit(20)
+    @property
+    def stems(self) -> list[str]:
+        if not self.animated:
+            return [self.name]
+        return [f'{self.name}-{i:02}' for i in range(1, len(self.frames) + 1)]
 
+    @property
+    def widths(self) -> dict[int, int]:
+        # Xcursor images may exceed the nominal size
+        return {size: math.floor(self.canvas * size / NOMINAL_SIZE)
+                for size in SIZES}
 
-def configure():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("originalFilename", help="The input SVG file")
-    parser.add_argument(
-        "-d",
-        "--debug",
-        action="store_true",
-        dest="debug",
-        help="Enable extra debugging info.",
-    )
-    parser.add_argument(
-        "-t",
-        "--test",
-        action="store_true",
-        dest="testing",
-        help="Test mode: leave temporary files for examination.",
-    )
-    parser.add_argument(
-        "-p",
-        "--sliceprefix",
-        action="store",
-        dest="sliceprefix",
-        default="",
-        help="Specifies the prefix to use for individual slice filenames.",
-    )
-    parser.add_argument(
-        "-r",
-        "--remove-shadows",
-        action="store_true",
-        dest="remove_shadows",
-        help="Remove shadows the cursors have.",
-    )
-    parser.add_argument(
-        "-o",
-        "--hotspots",
-        action="store_true",
-        dest="hotspots",
-        help="Produce hotspot images and hotspot datafiles.",
-    )
-    parser.add_argument(
-        "-s",
-        "--scales",
-        action="store_true",
-        dest="scales",
-        help="Produce 125 and 150 percent (Large, and Extra Large) scaled versions of each image as well.",
-    )
-    parser.add_argument(
-        "-m",
-        "--min-canvas-size",
-        action="store",
-        type=int,
-        dest="min_canvas_size",
-        default=-1,
-        help="Cursor canvas must be at least this big (defaults to -1).",
-    )
-    parser.add_argument(
-        "-f",
-        "--fps",
-        action="store",
-        type=int,
-        dest="fps",
-        default=60,
-        help="Assume that all animated cursors have this FPS (defaults to 60).",
-    )
-    parser.add_argument(
-        "-a",
-        "--anicursorgen",
-        action="store_true",
-        dest="anicur",
-        default=False,
-        help="Assume that anicursorgen will be used to assemble cursors (xcursorgen is assumed by default).",
-    )
-    parser.add_argument(
-        "-c",
-        "--corner-align",
-        action="store_true",
-        dest="align_corner",
-        default=False,
-        help="Align cursors to the top-left corner (by default they are centered).",
-    )
-    parser.add_argument(
-        "-i",
-        "--invert",
-        action="store_true",
-        dest="invert",
-        default=False,
-        help="Invert colors (disabled by default).",
-    )
-    parser.add_argument(
-        "-n",
-        "--number-of-renderers",
-        action="store",
-        type=int,
-        dest="number_of_renderers",
-        default=1,
-        help="Number of renderer instances run in parallel. Defaults to 1. Set to 0 for autodetection.",
-    )
-
-    options = parser.parse_args()
-
-    # More detailed logging format if debug is enabled
-    if options.debug:
-        fmt = "[%(levelname)s] %(lineno)d:%(funcName)-s - %(message)s"
-        level = logging.DEBUG
-    else:
-        fmt = "[%(levelname)s] %(message)s"
-        level = logging.INFO
-    logging.basicConfig(level=level, format=fmt)
-
-    options.modes = get_modes(options)
-
-    if not options.scales:
-        del SCALE_PAIRS[:]
-
-    if options.number_of_renderers <= 0:
-        options.number_of_renderers = autodetect_threadcount()
-    return options
+    def scaled_hotspot(self, scale: float) -> tuple[int, int]:
+        x, y = self.hotspot
+        return math.floor(x * scale), math.floor(y * scale)
 
 
-def natural_sort(l):
-    convert = lambda text: int(text) if text.isdigit() else text.lower()
-    alphanum_key = lambda key: [convert(c) for c in re.split("([0-9]+)", key)]
-    return sorted(l, key=alphanum_key)
+def number(value: float) -> float:
+    return int(value) if value.is_integer() else round(value, 3)
 
 
-def cleanup():
-    global RENDERERS
-    for inkscape, inkscape_stderr, inkscape_stderr_thread in RENDERERS:
-        inkscape.communicate("quit\n".encode())
-        del inkscape
-        del inkscape_stderr_thread
-        del inkscape_stderr
-    del RENDERERS
-
-    if SVG_WORKING_COPY != None and os.path.exists(SVG_WORKING_COPY):
-        os.remove(SVG_WORKING_COPY)
-
-    if SVG_HOTSPOT_WORKING_COPY != None and os.path.exists(SVG_HOTSPOT_WORKING_COPY):
-        os.remove(SVG_HOTSPOT_WORKING_COPY)
+def labelled(layer: ET.Element) -> dict[str, ET.Element]:
+    # Children of a layer by label
+    items: dict[str, ET.Element] = {}
+    for item in layer:
+        label = item.get(LABEL, '')
+        if item.get('transform') or label in items:
+            sys.exit(f'{layer.get(LABEL)}: {label} is there twice, '
+                     'or has a transform')
+        items[label] = item
+    return items
 
 
-def find_hotspot(hotfile):
-    img = Image.open(hotfile)
-    pixels = img.load()
-    reddest = [-1, -1, -999999]
-    for y in range(img.size[1]):
-        for x in range(img.size[0]):
-            redness = pixels[x, y][0] - pixels[x, y][1] - pixels[x, y][2]
-            if redness > reddest[2]:
-                reddest = [x, y, redness]
-    return (reddest[0] + 1, reddest[1] + 1)
+def references(element: ET.Element) -> Iterator[str]:
+    for item in element.iter():
+        for key, value in item.items():
+            yield from re.findall(r'url\(["\']?#([^)"\']+)', value)
+            if key in {'href', f'{XLINK}href'}:
+                yield value.removeprefix('#')
 
 
-def cropalign(size, filename):
-    img = Image.open(filename)
-    content_dimensions = img.getbbox()
-    if content_dimensions is None:
-        content_dimensions = (0, 0, img.size[0], img.size[1])
-    hcropped = content_dimensions[2] - content_dimensions[0]
-    vcropped = content_dimensions[3] - content_dimensions[1]
-    if hcropped > size or vcropped > size:
-        if hcropped > size:
-            left = (hcropped - size) / 2
-            right = (hcropped - size) - left
+def clean(element: ET.Element) -> None:
+    # Drop editor-only attributes
+    for item in element.iter():
+        for key in list(item.attrib):
+            if key.startswith('{') and not key.startswith(XLINK):
+                del item.attrib[key]
+
+
+def definitions(art: ET.Element, ids: dict[str, ET.Element]) -> ET.Element:
+    # Collect clones, gradients and filters, recursively
+    found: dict[str, ET.Element] = {}
+    needed = list(references(art))
+    while needed:
+        ref = needed.pop()
+        if ref not in found:
+            found[ref] = copy.deepcopy(ids[ref])
+            needed.extend(references(found[ref]))
+    defs = ET.Element(f'{SVG}defs')
+    defs.extend(found[ref] for ref in sorted(found))
+    return defs
+
+
+def centre(dot: ET.Element, x: float, y: float) -> tuple[float, float]:
+    # Relative to the tile at x, y
+    return (number(float(dot.get('cx', '')) - x),
+            number(float(dot.get('cy', '')) - y))
+
+
+def split() -> Iterator[Cursor]:
+    ET.register_namespace('', SVG[1:-1])
+    ET.register_namespace('xlink', XLINK[1:-1])
+    root = ET.parse(HERE / 'source-cursors.svg').getroot()
+    ids = {item.get('id', ''): item for item in root.iter()}
+    layers = {layer.get(LABEL): layer for layer in root.findall(f'{SVG}g')}
+    cursors = {item.get(LABEL, ''): item for item in layers['cursors']}
+    hotspots = labelled(layers['hotspots'])
+    slices = labelled(layers['slices'])
+    missing = cursors.keys() ^ slices.keys() | slices.keys() - hotspots.keys()
+    if missing:
+        sys.exit(f'Not in all layers: {missing}')
+
+    for name, tile in slices.items():
+        x, y, size = (float(tile.get(key, ''))
+                      for key in ('x', 'y', 'width'))
+
+        art = copy.deepcopy(cursors[name])
+        svg = ET.Element(f'{SVG}svg', width=f'{size:g}', height=f'{size:g}',
+                         viewBox=f'0 0 {size:g} {size:g}')
+        defs = definitions(art, ids)
+        if len(defs):
+            svg.append(defs)
+        # Skip the wrapper if the layer is just moved to its tile
+        if art.get('transform') == f'translate({x:g} {y:g})':
+            svg.extend(art)
         else:
-            left = 0
-            right = 0
-        if vcropped > size:
-            top = (vcropped - size) / 2
-            bottom = (vcropped - size) - top
+            ET.SubElement(svg, f'{SVG}g',
+                          transform=f'translate({-x:g} {-y:g})').append(art)
+        busy = next((group for group in svg.iter(f'{SVG}g')
+                     if group.get(LABEL) == 'busy'), None)
+        clean(svg)
+        ET.indent(svg)
+
+        frames = []
+        if busy is None:
+            frames.append(ET.tostring(svg, encoding='unicode') + '\n')
         else:
-            top = 0
-            bottom = 0
-        content_dimensions = (
-            content_dimensions[0] + left,
-            content_dimensions[1] + top,
-            content_dimensions[2] - right,
-            content_dimensions[3] - bottom,
-        )
-        warn(
-            f"{filename} is too big to be cleanly cropped to {size} ({hcropped}x{vcropped} at best)"
-        )
-        warn(
-            "cropping to {}x{}!".format(
-                content_dimensions[2] - content_dimensions[0],
-                content_dimensions[3] - content_dimensions[1],
-            )
-        )
-
-    if options.testing:
-        img.save(filename + ".orig.png", "png")
-
-    debug(
-        f"{filename} content is {content_dimensions[0]} {content_dimensions[1]} {content_dimensions[2]} {content_dimensions[3]}"
-    )
-
-    cropimg = img.crop(
-        (
-            content_dimensions[0],
-            content_dimensions[1],
-            content_dimensions[2],
-            content_dimensions[3],
-        )
-    )
-    pixels = cropimg.load()
-    if options.testing:
-        cropimg.save(filename + ".crop.png", "png")
-    if options.align_corner:
-        expimg = cropimg.crop((0, 0, size, size))
-        result = (content_dimensions[0], content_dimensions[1])
-    else:
-        hslack = size - cropimg.size[0]
-        vslack = size - cropimg.size[1]
-        left = hslack / 2
-        top = vslack / 2
-        expimg = cropimg.crop((-left, -top, size - left, size - top))
-        result = (content_dimensions[0] - left, content_dimensions[1] - top)
-    pixels = expimg.load()
-    if options.invert:
-        negative(expimg)
-    expimg.save(filename, "png")
-    del cropimg
-    del img
-    return result
-
-
-def cropalign_hotspot(new_base, size, filename):
-    if not new_base:
-        return
-    img = Image.open(filename)
-    expimg = img.crop(
-        (new_base[0], new_base[1], new_base[0] + size, new_base[1] + size)
-    )
-    pixels = expimg.load()
-    expimg.save(filename, "png")
-    del img
-
-
-def negative(img):
-    pixels = img.load()
-    for y in range(0, img.size[1]):
-        for x in range(0, img.size[0]):
-            r, g, b, a = pixels[x, y]
-            pixels[x, y] = (255 - r, 255 - g, 255 - b, a)
-
-
-class SVGRect:
-    """Manages a simple rectangular area, along with certain attributes such as a name"""
-
-    def __init__(self, x1, y1, x2, y2, name=None):
-        self.x1 = x1
-        self.y1 = y1
-        self.x2 = x2
-        self.y2 = y2
-        self.name = name
-        debug(f"New SVGRect: {name}")
-
-    def renderFromSVG(self, svgFName, slicename, skipped, roundrobin, hotsvgFName):
-        def do_res(size, output, svgFName):
-            global RENDERERS
-            nonlocal skipped, roundrobin
-            if os.path.exists(output):
-                debug(f"{output} exists, skip rendering")
-                skipped[output] = True
-                return
-
-            debug(f"rendering {output}")
-            command = f"export-width:{size};"
-            command += f" export-height:{size};"
-            command += f" export-id:{self.name};"
-            command += f" export-filename:{output};"
-            command += f" export-do\n"
-            debug(f"inkscape command: {command}")
-            RENDERERS[roundrobin[0]][0].stdin.write(command.encode())
-
-        pngsliceFName = f"{slicename}.png"
-        hotsliceFName = f"{slicename}.hotspot.png"
-
-        for i, size in enumerate(SIZES):
-            subdir = f"bitmaps/{size}x{size}"
-
-            if not os.path.exists(subdir):
-                os.makedirs(subdir)
-
-            relslice = f"{subdir}/{pngsliceFName}"
-            do_res(size, relslice, svgFName)
-
-            if options.hotspots:
-                hotrelslice = f"{subdir}/{hotsliceFName}"
-                do_res(size, hotrelslice, hotsvgFName)
-
-            for scale in SCALE_PAIRS:
-                subdir = f"bitmaps/{size}x{size}_{scale[1]}"
-                relslice = f"{subdir}/{pngsliceFName}"
-
-                if not os.path.exists(subdir):
-                    os.makedirs(subdir)
-
-                scaled_size = int(size * scale[0])
-                do_res(scaled_size, relslice, svgFName)
-
-                if options.hotspots:
-                    hotrelslice = f"{subdir}/{hotsliceFName}"
-                    do_res(scaled_size, hotrelslice, hotsvgFName)
-
-            # This is not inside do_res() because we want each instance to work all scales in case scales are enabled,
-            # otherwise instances that get mostly smallscale renders will finish up way before the others
-            roundrobin[0] += 1
-            if roundrobin[0] >= options.number_of_renderers:
-                roundrobin[0] = 0
-
-
-def get_next_size(index, current_size):
-    if index % 2 == 0:
-        # 24->32, 48->64, 96->128, 192->256
-        return (current_size * 4) / 3
-    else:
-        # 32->48, 64->96, 128->192, 256->384
-        return (current_size * 3) / 2
-
-
-def get_csize(index, current_size):
-    size = current_size
-    if len(SCALE_PAIRS) > 0:
-        size = get_next_size(index, size)
-    return max(options.min_canvas_size, size)
-
-
-def postprocess_slice(slicename, skipped):
-    pngsliceFName = f"{slicename}.png"
-    hotsliceFName = f"{slicename}.hotspot.png"
-
-    for i, size in enumerate(SIZES):
-        subdir = f"bitmaps/{size}x{size}"
-        relslice = f"{subdir}/{pngsliceFName}"
-        csize = get_csize(i, size)
-        if relslice not in skipped:
-            if options.hotspots:
-                hotrelslice = f"{subdir}/{hotsliceFName}"
-        for scale in SCALE_PAIRS:
-            subdir = f"bitmaps/{size}x{size}_{scale[1]}"
-            relslice = f"{subdir}/{pngsliceFName}"
-            if relslice not in skipped:
-                if options.hotspots:
-                    hotrelslice = f"{subdir}/{hotsliceFName}"
-
-
-def write_xcur(slicename):
-    pngsliceFName = f"{slicename}.png"
-    hotsliceFName = f"{slicename}.hotspot.png"
-
-    framenum = -1
-    if slicename[-5:].startswith("_"):
-        try:
-            framenum = int(slicename[-4:])
-            slicename = slicename[:-5]
-        except:
-            pass
-
-    # This relies on the fact that frame 1 is the first frame of an animation in the rect list
-    # If that is not so, the *icongen input file will end up missing some of the lines
-    if framenum == -1 or framenum == 1:
-        mode = "wb"
-    else:
-        mode = "ab"
-    if framenum == -1:
-        fps_field = ""
-    else:
-        if options.anicur:
-            # For anicursorgen use jiffies
-            fps_field = " {}".format(int(60.0 / options.fps))
-        else:
-            # For xcursorgen use milliseconds
-            fps_field = " {}".format(int(1000.0 / options.fps))
-
-    xcur = {}
-    xcur["s0"] = open(f"bitmaps/{slicename}.in", mode)
-    if len(SCALE_PAIRS) > 0:
-        xcur["s1"] = open(f"bitmaps/{slicename}.s1.in", mode)
-        xcur["s2"] = open(f"bitmaps/{slicename}.s2.in", mode)
-
-    for i, size in enumerate(SIZES):
-        subdir = f"bitmaps/{size}x{size}"
-        relslice = f"{subdir}/{pngsliceFName}"
-        filename = f"{size}x{size}/{pngsliceFName}"
-        hotrelslice = f"{subdir}/{hotsliceFName}"
-
-        hot = find_hotspot(hotrelslice)
-        csize = get_csize(i, size)
-
-        xcur["s0"].write(f"{csize} {hot[0]} {hot[1]} {filename}{fps_field}\n")
-
-        for scale in SCALE_PAIRS:
-            subdir = f"bitmaps/{size}x{size}_{scale[1]}"
-            relslice = f"{subdir}/{pngsliceFName}"
-            filename = f"{size}x{size}/{scale[1]}"
-            scaled_size = int(size * scale[0])
-            hotrelslice = f"{subdir}/{hotsliceFName}"
-
-            hot = find_hotspot(hotrelslice)
-
-            xcur[scale[1]].write(f"{csize} {hot[0]} {hot[1]} {filename}{fps_field}\n")
-
-    xcur["s0"].close()
-    if len(SCALE_PAIRS) > 0:
-        xcur["s1"].close()
-        xcur["s2"].close()
-
-
-def sort_file(filename):
-    with open(filename, "rb") as src:
-        contents = src.readlines()
-    with open(filename, "wb") as dst:
-        for line in natural_sort(contents):
-            dst.write(line)
-
-
-def sort_xcur(slicename, passed):
-    pngsliceFName = f"{slicename}.png"
-
-    framenum = -1
-    if slicename[-5:].startswith("_"):
-        try:
-            framenum = int(slicename[-4:])
-            slicename = slicename[:-5]
-        except:
-            pass
-    if slicename in passed:
-        return
-    passed[slicename] = True
-
-    sort_file("bitmaps/{slicename}.in")
-    if len(SCALE_PAIRS) > 0:
-        sort_file(f"bitmaps/{slicename}.s1.in")
-        sort_file(f"bitmaps/{slicename}.s2.in")
-
-
-def delete_hotspot(slicename):
-    hotsliceFName = f"{slicename}.hotspot.png"
-
-    for i, size in enumerate(SIZES):
-        subdir = f"bitmaps/{size}x{size}"
-        hotrelslice = f"{subdir}/{hotsliceFName}"
-        if os.path.exists(hotrelslice):
-            os.unlink(hotrelslice)
-        for scale in SCALE_PAIRS:
-            subdir = f"bitmaps/{size}x{size}_{scale[1]}"
-            hotrelslice = f"{subdir}/{hotsliceFName}"
-            if os.path.exists(hotrelslice):
-                os.unlink(hotrelslice)
-
-
-class SVGHandler(handler.ContentHandler):
-    """Base class for SVG parsers"""
-
-    def __init__(self):
-        self.pageBounds = SVGRect(0, 0, 0, 0)
-
-    def isFloat(self, stringVal):
-        try:
-            return (float(stringVal), True)[1]
-        except (ValueError, TypeError) as e:
-            return False
-
-    def parseCoordinates(self, val):
-        """Strips the units from a coordinate, and returns just the value."""
-
-        if self.isFloat(val):
-            return float(val)
-
-        res = None
-        supported_units = "px, pt, cm, mm, in, %"
-        for unit in supported_units.split(", "):
-            if val.endswith(unit):
-                res = float(val.rstrip(unit))
-                break
-
-        if not res:
-            fatal(
-                f"Unsupported unit in value {val}. Valid units are {supported_units}."
-            )
-
-        return res
-
-    def startElement_svg(self, name, attrs):
-        """Callback hook which handles the start of an svg image"""
-
-        width = attrs.get("width", None)
-        height = attrs.get("height", None)
-        self.pageBounds.x2 = self.parseCoordinates(width)
-        self.pageBounds.y2 = self.parseCoordinates(height)
-
-    def endElement(self, name):
-        """General callback for the end of a tag"""
-        debug(f'Ending element "{name}"')
-
-
-class SVGLayerHandler(SVGHandler):
-    """Parses an SVG file, extracing slicing rectangles from a "slices" layer"""
-
-    def __init__(self):
-        SVGHandler.__init__(self)
-        self.svg_rects = []
-        self.layer_nests = 0
-
-    def inSlicesLayer(self):
-        return self.layer_nests >= 1
-
-    def add(self, rect):
-        """Adds the given rect to the list of rectangles successfully parsed"""
-        self.svg_rects.append(rect)
-
-    def startElement_layer(self, name, attrs):
-        """Callback hook for parsing layer elements
-
-        Checks to see if we're starting to parse a slices layer, and sets the appropriate flags.  Otherwise, the layer will simply be ignored."""
-        id = attrs["id"]
-        debug(f'found layer: name="{name}" id="{id}"')
-        if attrs.get("inkscape:groupmode", None) == "layer":
-            if self.inSlicesLayer() or attrs["inkscape:label"] == "slices":
-                self.layer_nests += 1
-
-    def endElement_layer(self, name):
-        """Callback for leaving a layer in the SVG file
-
-        Just undoes any flags set previously."""
-        debug(f'leaving layer: name="{name}"')
-        if self.inSlicesLayer():
-            self.layer_nests -= 1
-
-    def startElement_rect(self, name, attrs):
-        """Callback for parsing an SVG rectangle
-
-        Checks if we're currently in a special "slices" layer using flags set by startElement_layer().  If we are, the current rectangle is considered to be a slice, and is added to the list of parsed
-        rectangles.  Otherwise, it will be ignored."""
-
-        if self.inSlicesLayer():
-            x1 = self.parseCoordinates(attrs["x"])
-            y1 = self.parseCoordinates(attrs["y"])
-            x2 = self.parseCoordinates(attrs["width"]) + x1
-            y2 = self.parseCoordinates(attrs["height"]) + y1
-            name = attrs["id"]
-            rect = SVGRect(x1, y1, x2, y2, name)
-            self.add(rect)
-
-    def startElement(self, name, attrs):
-        """Generic hook for examining and/or parsing all SVG tags"""
-
-        debug(f'Beginning element "{name}"')
-        if name == "svg":
-            self.startElement_svg(name, attrs)
-        elif name == "g":
-            # inkscape layers are groups, I guess, hence 'g'
-            self.startElement_layer(name, attrs)
-        elif name == "rect":
-            self.startElement_rect(name, attrs)
-
-    def endElement(self, name):
-        """Generic hook called when the parser is leaving each SVG tag"""
-        debug('Ending element "%s"' % name)
-        if name == "g":
-            self.endElement_layer(name)
-
-    def generateXHTMLPage(self):
-        """Generates an XHTML page for the SVG rectangles previously parsed."""
-        write = sys.stdout.write
-        write('<?xml version="1.0" encoding="UTF-8"?>\n')
-        write(
-            '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "DTD/xhtml1-strict.dtd">\n'
-        )
-        write('<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">\n')
-        write("    <head>\n")
-        write("        <title>Sample SVGSlice Output</title>\n")
-        write("    </head>\n")
-        write("    <body>\n")
-        write(
-            "        <p>Sorry, SVGSlice's XHTML output is currently very basic.  Hopefully, it will serve as a quick way to preview all generated slices in your browser, and perhaps as a starting point for further layout work.  Feel free to write it and submit a patch to the author :)</p>\n"
-        )
-
-        write("        <p>")
-        for rect in self.svg_rects:
-            write(
-                '            <img src="%s" alt="%s (please add real alternative text for this image)" longdesc="Please add a full description of this image" />\n'
-                % (sliceprefix + rect.name + ".png", rect.name)
-            )
-        write("        </p>")
-
-        write(
-            '<p><a href="http://validator.w3.org/check?uri=referer"><img src="http://www.w3.org/Icons/valid-xhtml10" alt="Valid XHTML 1.0!" height="31" width="88" /></a></p>'
-        )
-
-        write("    </body>\n")
-        write("</html>\n")
-
-
-class SVGFilter(saxutils.XMLFilterBase):
-    def __init__(self, upstream, downstream, mode, **kwargs):
-        saxutils.XMLFilterBase.__init__(self, upstream)
-        self._downstream = downstream
-        self.mode = mode
-
-    def startDocument(self):
-        self.in_throwaway_layer_stack = [False]
-
-    def startElement(self, localname, attrs):
-        def modify_style(style, old_style, new_style=None):
-            styles = style.split(";")
-            new_styles = []
-            if old_style is not None:
-                match_to = old_style + ":"
-            for s in styles:
-                if len(s) > 0 and (old_style is None or not s.startswith(match_to)):
-                    new_styles.append(s)
-            if new_style is not None:
-                new_styles.append(new_style)
-            return ";".join(new_styles)
-
-        dict = {}
-        is_throwaway_layer = False
-        is_slices = False
-        is_hotspots = False
-        is_shadows = False
-        is_layer = False
-        if localname == "g":
-            for key, value in attrs.items():
-                if key == "inkscape:label":
-                    if value == "slices":
-                        is_slices = True
-                    elif value == "hotspots":
-                        is_hotspots = True
-                    elif value == "shadows":
-                        is_shadows = True
-                elif key == "inkscape:groupmode":
-                    if value == "layer":
-                        is_layer = True
-        if MODE_SHADOWS in self.mode and is_shadows:
-            # Only remove the shadows
-            is_throwaway_layer = True
-        elif MODE_HOTSPOTS in self.mode and not (is_hotspots or is_slices):
-            # Remove all layers but hotspots and slices
-            if localname == "g":
-                is_throwaway_layer = True
-        idict = {}
-        idict.update(attrs)
-        if "style" not in attrs.keys():
-            idict["style"] = ""
-        for key, value in idict.items():
-            alocalname = key
-            if alocalname == "style":
-                had_style = True
-            if alocalname == "style" and is_slices:
-                # Make slices invisible. Do not check the mode, because there is
-                # no circumstances where we *want* to render slices
-                value = modify_style(value, "display", "display:none")
-            if alocalname == "style" and is_hotspots:
-                if MODE_HOTSPOTS in self.mode:
-                    # Make hotspots visible in hotspots mode
-                    value = modify_style(value, "display", "display:inline")
-                else:
-                    # Make hotspots invisible otherwise
-                    value = modify_style(value, "display", "display:none")
-            if (
-                alocalname == "style"
-                and MODE_INVERT in self.mode
-                and is_layer
-                and is_shadows
-            ):
-                value = modify_style(value, None, "filter:url(#InvertFilter)")
-            dict[key] = value
-
-        if self.in_throwaway_layer_stack[0] or is_throwaway_layer:
-            self.in_throwaway_layer_stack.insert(0, True)
-        else:
-            self.in_throwaway_layer_stack.insert(0, False)
-            attrs = xmlreader.AttributesImpl(dict)
-            self._downstream.startElement(localname, attrs)
-
-    def characters(self, content):
-        if self.in_throwaway_layer_stack[0]:
-            return
-        self._downstream.characters(content)
-
-    def endElement(self, localname):
-        if self.in_throwaway_layer_stack.pop(0):
-            return
-        self._downstream.endElement(localname)
-
-
-def filter_svg(input, output, mode):
-    """filter_svg(input:file, output:file, mode)
-
-    Parses the SVG input from the input stream.
-    For mode == 'hotspots' it filters out all
-    layers except for hotspots and slices. Also makes hotspots
-    visible.
-    For mode == 'shadows' it filters out the shadows layer.
-    """
-
-    mode_objs = [[m] for m in mode]
-    if len(mode_objs) == 0:
-        raise ValueError()
-
-    output_gen = saxutils.XMLGenerator(output)
-    parser = make_parser()
-    filter = SVGFilter(parser, output_gen, mode_objs)
-    filter.setFeature(handler.feature_namespaces, False)
-    filter.setErrorHandler(handler.ErrorHandler())
-    # This little I/O dance is here to ensure that SAX parser does not stash away
-    # an open file descriptor for the input file, which would prevent us from unlinking it later
-    with open(input, "rb") as inp:
-        contents = inp.read()
-    contents_io = io.BytesIO(contents)
-    source_object = saxutils.prepare_input_source(contents_io)
-    filter.parse(source_object)
-    del filter
-    del parser
-    del output_gen
-
-
-def autodetect_threadcount():
-    try:
-        count = multiprocessing.cpu_count()
-    except NotImplementedError:
-        count = 1
-    return count
-
-
-def get_modes(options):
-    modes = ["slices"]
-    if options.remove_shadows:
-        modes.append("shadows")
-    if options.invert:
-        modes.append("invert")
-    return modes
-
-
-def parse_svg_file(filename):
-    """Parse the SVG input file"""
-    xml_parser = make_parser()
-    xml_parser.setFeature(feature_namespaces, 0)
-    handler = SVGLayerHandler()
-    xml_parser.setContentHandler(handler)
-    try:
-        info(f"parsing {filename}")
-        xml_parser.parse(filename)
-    except SAXParseException as e:
-        lineno = e.getLineNumber()
-        colno = e.getColumnNumber()
-        msg = e.getMessage()
-        error(
-            f"Error parsing {filename}, line:{lineno}, column:{colno}, message:{msg}.\n"
-        )
-        fatal(
-            "If are seeing this within inkscape, it probably indicates a bug that should be reported."
-        )
-
-    if len(handler.svg_rects) == 0:
-        fatal(
-            """No slices were found in this SVG file.
-Please refer to the documentation for guidance on how to use this SVGSlice.
-As a quick summary:
-"""
-            + usageMsg
-        )
-    else:
-        debug("Parsing successful.\n")
-
-    # TODO why explicit delete?
-    del xml_parser
-    return handler
-
-
-def stderr_reader(inkscape, inkscape_stderr):
-    """Read from a file descriptor
-    Used to read from inkscape process stderr"""
-    while True:
-        line = inkscape_stderr.readline()
-        if line:
-            line = line.rstrip("\n").rstrip("\r")
-            print(f"inkscape STDERR> {line}")
-            fatal(f"inkscape failed to render a slice. Aborting now")
-        else:
-            raise UnexpectedEndOfStream
-
-
-def spawn_inkscape(number_of_renderers, filename):
-    """ Spawn multiple instances of inkscape as for image rendering """
-    info(f"spawning {number_of_renderers} inkscape instances")
-    for i in range(number_of_renderers):
-        proc = subprocess.Popen(
-            ["inkscape", "--shell", filename],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        if not proc:
-            fatal("Failed to start Inkscape shell process")
-
-        thread = Thread(target=stderr_reader, args=(proc, proc.stderr))
-        RENDERERS.append([proc, proc.stderr, thread])
-
-
-def render_pngs(svgLayerHandler, sliceprefix):
-    debug("Loop through each slice rectangle, and render a PNG image for it")
-
-    skipped = {}
-    roundrobin = [0]
-
-    for rect in svgLayerHandler.svg_rects:
-        slicename = sliceprefix + rect.name
-        rect.renderFromSVG(
-            SVG_WORKING_COPY, slicename, skipped, roundrobin, SVG_HOTSPOT_WORKING_COPY
-        )
-
-    return skipped
-
-
-def postprocess(svgLayerHandler, prefix, skipped, hotspots):
-    for rect in svgLayerHandler.svg_rects:
-        slicename = prefix + rect.name
-        postprocess_slice(slicename, skipped)
-        if options.hotspots:
-            write_xcur(slicename)
-
-    if options.hotspots:
-        passed = {}
-        for rect in svgLayerHandler.svg_rects:
-            slicename = prefix + rect.name
-            sort_xcur(slicename, passed)
-            # if not option.testing:
-            # 	delete_hotspot(slicename)
-
-
-if __name__ == "__main__":
-    options = configure()
-
-    with open(SVG_WORKING_COPY, "wb") as output:
-        filter_svg(options.originalFilename, output, options.modes)
-
-    if options.hotspots:
-        with open(SVG_HOTSPOT_WORKING_COPY, "wb") as output:
-            filter_svg(options.originalFilename, output, ["hotspots"])
-
-    try:
-        spawn_inkscape(options.number_of_renderers, SVG_WORKING_COPY)
-        svgLayerHandler = parse_svg_file(SVG_WORKING_COPY)
-        skipped = render_pngs(svgLayerHandler, options.sliceprefix)
-        postprocess(svgLayerHandler, options.sliceprefix, skipped, options.hotspots)
-        debug("Slicing complete.")
-    finally:
-        cleanup()
+            cx, cy = centre(hotspots[f'{name} spinner'], x, y)
+            # Stop one step before the full turn, so that it loops evenly
+            for i in range(FRAMES):
+                busy.set('transform',
+                         f'rotate({360 * i / FRAMES:g} {cx} {cy})')
+                frames.append(ET.tostring(svg, encoding='unicode') + '\n')
+        log.info('  %s: %gpx canvas, %d frame(s)', name, size, len(frames))
+        yield Cursor(name, centre(hotspots[name], x, y), size, frames)
+
+
+def write_scalable(folder: Path, cursor: Cursor) -> None:
+    folder.mkdir()
+    metadata = []
+    for stem, svg in zip(cursor.stems, cursor.frames, strict=True):
+        (folder / f'{stem}.svg').write_text(svg, encoding='utf-8')
+        entry = {
+            'filename': f'{stem}.svg',
+            'nominal_size': NOMINAL_SIZE,
+            'hotspot_x': cursor.hotspot[0],
+            'hotspot_y': cursor.hotspot[1],
+        }
+        if cursor.animated:
+            entry['delay'] = DELAY
+        metadata.append(entry)
+    (folder / 'metadata.json').write_text(
+        json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
+
+
+def render(exports: dict[Path, list[int]], output: Path) -> dict[str, Frame]:
+    # One process for all: parallel Inkscapes crash on their D-Bus name
+    # The PNGs are only read back: no need to compress them
+    actions = ['export-png-compression:0']
+    files: dict[str, dict[int, Path]] = {}
+    for svg, widths in exports.items():
+        files[svg.stem] = {width: output / f'{svg.stem}-{width}.png'
+                           for width in widths}
+        actions.append(f'file-open:{svg}')
+        for width, file in files[svg.stem].items():
+            actions += [f'export-filename:{file}', f'export-width:{width}',
+                        f'export-height:{width}', 'export-do']
+        actions.append('file-close')
+
+    count = sum(len(group) for group in files.values())
+    log.info('Rendering %d PNGs from %d SVGs...',
+             count, len(exports))
+    result = subprocess.run(
+        ['inkscape', '--shell'], input='\n'.join([*actions, 'quit']),
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True)
+    # Inkscape returns 0 even if an action fails
+    missing = [file.name for group in files.values()
+               for file in group.values() if not file.exists()]
+    if result.returncode or missing:
+        sys.exit(f'{result.stdout}\ninkscape returned {result.returncode}, '
+                 f'{len(missing)} images missing: {" ".join(missing[:5])}')
+    return {stem: {width: load(file) for width, file in group.items()}
+            for stem, group in files.items()}
+
+
+def load(file: Path) -> Image.Image:
+    with Image.open(file) as image:
+        return image.convert('RGBA')
+
+
+def bgra(image: Image.Image) -> bytes:
+    # Pixels as both formats store them
+    r, g, b, a = image.split()
+    return Image.merge('RGBA', (b, g, r, a)).tobytes()
+
+
+def xcursor(cursor: Cursor, frames: list[Frame]) -> bytes:
+    kind = 0xfffd0002
+    delay = DELAY if cursor.animated else 0
+    count = len(SIZES) * len(frames)
+    contents, chunks = bytearray(), bytearray()
+    for size, width in cursor.widths.items():
+        hotspot = cursor.scaled_hotspot(size / NOMINAL_SIZE)
+        for frame in frames:
+            contents += struct.pack('<3I', kind, size,
+                                    16 + 12 * count + len(chunks))
+            chunks += struct.pack('<9I', 36, kind, size, 1, width, width,
+                                  *hotspot, delay)
+            chunks += bgra(frame[width].convert('RGBa'))
+    header = struct.pack('<4s3I', b'Xcur', 16, 0x10000, count)
+    return header + contents + chunks
+
+
+def png(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, 'PNG', optimize=True)
+    return buffer.getvalue()
+
+
+def bitmap(image: Image.Image) -> bytes:
+    # Bottom-up bitmap, then a 1-bit transparency mask
+    size = image.width
+    image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    mask = image.getchannel('A').point(lambda a: 255 * (a <= 127))
+    rows = mask.convert('1').tobytes()
+    stride = (size + 7) // 8
+    padding = bytes(-stride % 4)
+    header = struct.pack('<3I2H6I', 40, size, size * 2, 1, 32, *[0] * 6)
+    return header + bgra(image) + b''.join(
+        rows[i:i + stride] + padding for i in range(0, len(rows), stride))
+
+
+def cur(cursor: Cursor, frame: Frame) -> bytes:
+    # Windows 10 rejects PNG in .cur and large bitmaps in .ani
+    encode = png if cursor.animated else bitmap
+    entries, data = bytearray(), bytearray()
+    for size in reversed(SIZES):
+        pixels = encode(frame[size])
+        entries += struct.pack('<4B2H2I', size, size, 0, 0,
+                               *cursor.scaled_hotspot(size / cursor.canvas),
+                               len(pixels), 6 + 16 * len(SIZES) + len(data))
+        data += pixels
+    return struct.pack('<3H', 0, 2, len(SIZES)) + entries + data
+
+
+def chunk(name: bytes, data: bytes) -> bytes:
+    return name + struct.pack('<I', len(data)) + data + bytes(len(data) % 2)
+
+
+def ani(icons: list[bytes]) -> bytes:
+    # Windows counts in 1/60 s
+    ticks = max(1, round(DELAY * 60 / 1000))
+    header = struct.pack('<9I', 36, len(icons), len(icons), 0, 0, 32, 1,
+                         ticks, 1)
+    frames = b''.join(chunk(b'icon', icon) for icon in icons)
+    return chunk(b'RIFF', b'ACON' + chunk(b'anih', header)
+                 + chunk(b'LIST', b'fram' + frames))
+
+
+def write_bitmaps(folder: Path, cursor: Cursor, frames: list[Frame],
+                  pool: ThreadPoolExecutor) -> None:
+    log.info('  %s, %s%s', cursor.name, cursor.name, cursor.extension)
+    (folder / cursor.name).write_bytes(xcursor(cursor, frames))
+    icons = list(pool.map(lambda frame: cur(cursor, frame), frames))
+    (folder / f'{cursor.name}{cursor.extension}').write_bytes(
+        ani(icons) if cursor.animated else icons[0])
+
+
+def read_aliases(cursors: dict[str, Cursor]) -> dict[str, Cursor]:
+    aliases = {}
+    lines = (HERE / 'aliases.list').read_text(encoding='utf-8').splitlines()
+    for line in lines:
+        target, alias = line.split()
+        if target not in cursors or alias in cursors or alias in aliases:
+            sys.exit(f'aliases.list: cannot link {alias} to {target}')
+        aliases[alias] = cursors[target]
+    return aliases
+
+
+def recreate(folder: Path) -> None:
+    if folder.exists():
+        log.info('Removing %s', folder)
+        shutil.rmtree(folder)
+    folder.mkdir()
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
+
+    if not shutil.which('inkscape'):
+        sys.exit('inkscape not found')
+
+    # Validate the source before removing anything
+    log.info('Reading %s', HERE / 'source-cursors.svg')
+    cursors = {cursor.name: cursor for cursor in split()}
+    aliases = read_aliases(cursors)
+    animated = sum(cursor.animated for cursor in cursors.values())
+    log.info('Found %d cursors (%d animated) and %d aliases',
+             len(cursors), animated, len(aliases))
+
+    scalable, bitmaps = THEME / 'cursors_scalable', THEME / 'cursors'
+    log.info('Writing SVG cursors to %s', scalable)
+    recreate(scalable)
+    exports = {}
+    for cursor in cursors.values():
+        write_scalable(scalable / cursor.name, cursor)
+        widths = sorted({*SIZES, *cursor.widths.values()})
+        for stem in cursor.stems:
+            exports[scalable / cursor.name / f'{stem}.svg'] = widths
+
+    recreate(bitmaps)
+    images = render(exports, bitmaps)
+
+    log.info('Writing Xcursor and Windows cursors to %s', bitmaps)
+    recreate(bitmaps)
+    # Pillow compresses PNGs outside the GIL
+    with ThreadPoolExecutor() as pool:
+        for cursor in cursors.values():
+            frames = [images[stem] for stem in cursor.stems]
+            write_bitmaps(bitmaps, cursor, frames, pool)
+    # Cinnamon's theme preview
+    log.info('Writing %s', HERE / 'thumbnail.png')
+    images['default'][THUMBNAIL].save(HERE / 'thumbnail.png')
+
+    log.info('Linking %d aliases', len(aliases))
+    for alias, cursor in aliases.items():
+        log.info('  %s -> %s', alias, cursor.name)
+        (scalable / alias).symlink_to(cursor.name)
+        (bitmaps / alias).symlink_to(cursor.name)
+        (bitmaps / f'{alias}{cursor.extension}').symlink_to(
+            f'{cursor.name}{cursor.extension}')
+
+    log.info('Done: %d cursors, %d aliases', len(cursors), len(aliases))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <filter id="ll_angle-blur1" x="-0.112" y="-0.112" width="1.224" height="1.224">
+      <feGaussianBlur stdDeviation="0.7" />
+    </filter>
+    <filter id="ll_angle-blur2" x="-0.21" y="-0.21" width="1.42" height="1.42">
+      <feGaussianBlur stdDeviation="1.4" />
+    </filter>
+    <linearGradient id="ll_angle-fill1" x1="27" y1="264" x2="43" y2="264" gradientTransform="rotate(-90,-161,79)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4d4d4d" />
+      <stop offset="1" stop-color="#151515" />
+    </linearGradient>
+  </defs>
+  <g id="ll_angle-shadows">
+    <g transform="translate(-24 128)">
+      <path d="m 27.5,-122.5 v 0.5 12 2.5 H 30 42.5 v -3 h -12 v -12 z m 1,1 h 1 v 12 h 12 v 1 H 30 28.5 v -1.5 z" opacity="0.6" fill="#000000" stroke-linecap="round" filter="url(#ll_angle-blur1)" />
+      <path d="m 27,-124 v 1 12 3 h 3 13 v -4 H 31 v -12 z" opacity="0.2" fill="#000000" stroke-width="2" stroke-linecap="round" filter="url(#ll_angle-blur2)" />
+    </g>
+  </g>
+  <g id="ll_angle-shapes">
+    <g transform="translate(-24 128)">
+      <g transform="translate(0,1)">
+        <path d="m 27,-125 v 1 12 3 h 3 13 v -4 H 31 v -12 z" fill="#ffffff" stroke-width="2" stroke-linecap="round" />
+        <path d="m 28,-124 v 12 2 h 2 12 v -2 H 30 v -12 z" fill="url(#ll_angle-fill1)" stroke-width="2" stroke-linecap="round" />
+      </g>
+    </g>
+  </g>
+</svg>
