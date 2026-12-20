@@ -18,13 +18,13 @@
 import copy
 import io
 import json
+import logging
 import math
 import re
 import shutil
 import struct
 import subprocess
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -48,6 +48,8 @@ LABEL = '{http://www.inkscape.org/namespaces/inkscape}label'
 
 # Image of a frame by its width
 Frame = dict[int, Image.Image]
+
+log = logging.getLogger('render-cursors')
 
 
 class Cursor(NamedTuple):
@@ -178,6 +180,7 @@ def split() -> Iterator[Cursor]:
                 busy.set('transform',
                          f'rotate({360 * i / FRAMES:g} {cx} {cy})')
                 frames.append(ET.tostring(svg, encoding='unicode') + '\n')
+        log.info('  %s: %gpx canvas, %d frame(s)', name, size, len(frames))
         yield Cursor(name, centre(hotspots[name], x, y), size, frames)
 
 
@@ -201,7 +204,8 @@ def write_scalable(folder: Path, cursor: Cursor) -> None:
 
 def render(exports: dict[Path, list[int]], output: Path) -> dict[str, Frame]:
     # One process for all: parallel Inkscapes crash on their D-Bus name
-    actions = []
+    # The PNGs are only read back: no need to compress them
+    actions = ['export-png-compression:0']
     files: dict[str, dict[int, Path]] = {}
     for svg, widths in exports.items():
         files[svg.stem] = {width: output / f'{svg.stem}-{width}.png'
@@ -211,12 +215,14 @@ def render(exports: dict[Path, list[int]], output: Path) -> dict[str, Frame]:
             actions += [f'export-filename:{file}', f'export-width:{width}',
                         f'export-height:{width}', 'export-do']
         actions.append('file-close')
-    actions_file = output / 'actions'
-    actions_file.write_text(';'.join(actions), encoding='utf-8')
 
+    count = sum(len(group) for group in files.values())
+    log.info('Rendering %d PNGs from %d SVGs...',
+             count, len(exports))
     result = subprocess.run(
-        ['inkscape', f'--actions-file={actions_file}'], check=False,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        ['inkscape', '--shell'], input='\n'.join([*actions, 'quit']),
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True)
     # Inkscape returns 0 even if an action fails
     missing = [file.name for group in files.values()
                for file in group.values() if not file.exists()]
@@ -303,6 +309,7 @@ def ani(icons: list[bytes]) -> bytes:
 
 def write_bitmaps(folder: Path, cursor: Cursor, frames: list[Frame],
                   pool: ThreadPoolExecutor) -> None:
+    log.info('  %s, %s%s', cursor.name, cursor.name, cursor.extension)
     (folder / cursor.name).write_bytes(xcursor(cursor, frames))
     icons = list(pool.map(lambda frame: cur(cursor, frame), frames))
     (folder / f'{cursor.name}{cursor.extension}').write_bytes(
@@ -322,19 +329,27 @@ def read_aliases(cursors: dict[str, Cursor]) -> dict[str, Cursor]:
 
 def recreate(folder: Path) -> None:
     if folder.exists():
+        log.info('Removing %s', folder)
         shutil.rmtree(folder)
     folder.mkdir()
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
+
     if not shutil.which('inkscape'):
         sys.exit('inkscape not found')
 
     # Validate the source before removing anything
+    log.info('Reading %s', HERE / 'source-cursors.svg')
     cursors = {cursor.name: cursor for cursor in split()}
     aliases = read_aliases(cursors)
+    animated = sum(cursor.animated for cursor in cursors.values())
+    log.info('Found %d cursors (%d animated) and %d aliases',
+             len(cursors), animated, len(aliases))
 
     scalable, bitmaps = THEME / 'cursors_scalable', THEME / 'cursors'
+    log.info('Writing SVG cursors to %s', scalable)
     recreate(scalable)
     exports = {}
     for cursor in cursors.values():
@@ -343,9 +358,10 @@ def main() -> None:
         for stem in cursor.stems:
             exports[scalable / cursor.name / f'{stem}.svg'] = widths
 
-    with tempfile.TemporaryDirectory(dir=HERE, prefix='render-') as output:
-        images = render(exports, Path(output))
+    recreate(bitmaps)
+    images = render(exports, bitmaps)
 
+    log.info('Writing Xcursor and Windows cursors to %s', bitmaps)
     recreate(bitmaps)
     # Pillow compresses PNGs outside the GIL
     with ThreadPoolExecutor() as pool:
@@ -353,15 +369,18 @@ def main() -> None:
             frames = [images[stem] for stem in cursor.stems]
             write_bitmaps(bitmaps, cursor, frames, pool)
     # Cinnamon's theme preview
+    log.info('Writing %s', HERE / 'thumbnail.png')
     images['default'][THUMBNAIL].save(HERE / 'thumbnail.png')
 
+    log.info('Linking %d aliases', len(aliases))
     for alias, cursor in aliases.items():
+        log.info('  %s -> %s', alias, cursor.name)
         (scalable / alias).symlink_to(cursor.name)
         (bitmaps / alias).symlink_to(cursor.name)
         (bitmaps / f'{alias}{cursor.extension}').symlink_to(
             f'{cursor.name}{cursor.extension}')
 
-    print(f'{len(cursors)} cursors, {len(aliases)} aliases')
+    log.info('Done: %d cursors, %d aliases', len(cursors), len(aliases))
 
 
 if __name__ == '__main__':
