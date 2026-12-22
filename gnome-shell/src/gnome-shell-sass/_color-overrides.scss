@@ -5,6 +5,30 @@
 
 @import '_yaru-palette';
 
+// Yaru: neutral greys instead of upstream's blue-tinted dark surfaces.
+$bg_color: if($variant == 'light', #FAFAFA, lighten($jet, 2%));
+$fg_color: if($variant == 'light', $inkstone, $porcelain);
+
+$borders_color: if($variant == 'light', darken($bg_color, 20%),
+                    lighten(desaturate(lighten($jet, 4%), 100%), 14%));
+$outer_borders_color: transparentize($fg_color, 0.85);
+$card_bg_color: if($variant == 'light', $light_1, lighten($bg_color, 7%));
+$insensitive_fg_color: if($variant == 'light', mix($fg_color, $bg_color, 60%),
+                                               mix($fg_color, $bg_color, 50%));
+$insensitive_bg_color: mix($bg_color, $base_color, 60%);
+$insensitive_borders_color: mix($borders_color, $base_color, 60%);
+$checked_bg_color: if($variant == 'light', darken($bg_color, 7%),
+                                            lighten($bg_color, 9%));
+$checked_fg_color: if($variant == 'light', darken($fg_color, 7%),
+                                            lighten($fg_color, 9%));
+$active_bg_color: if($variant == 'light', darken($bg_color, 11%),
+                                           lighten($bg_color, 12%));
+$active_fg_color: if($variant == 'light', darken($fg_color, 11%),
+                                           lighten($fg_color, 12%));
+$card_insensitive_fg_color: if($variant == 'light',
+                               darken($insensitive_fg_color, 5%),
+                               lighten($insensitive_fg_color, 9%));
+
 // Yaru hover - subtle neutral grey instead of upstream's colored shifts
 $hover_bg_color: transparentize($fg_color, 0.9);
 $hover_fg_color: $fg_color;
