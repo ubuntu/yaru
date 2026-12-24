@@ -48,7 +48,7 @@ $corner_bar_highlighted: null;
     $bg_color3: lighten($bg_color, 14%);
     $bg_color4: lighten($bg_color, 9%);
     $panel_bg: darken($bg_color, 2%);
-    $panel_active_bg: mix($bg_color3, $accent_color, 80%);
+    $panel_active_bg: mix($bg_color3, $accent_color, if($accent_color == #ff7139, 50%, 80%));
     $borders_color: $bg_color2;
     $separator_color: lighten($bg_color, 2%);
     $panel_fg: #e1e1e1;
