@@ -109,7 +109,11 @@ $screenshot_ui_button_red: $red_4;
   &:insensitive { color: transparentize($osd_fg_color, 0.5);}
 }
 
-.screenshot-ui-show-pointer-button {
+.screenshot-ui-options-container {
+  spacing: $base_margin;
+}
+
+.screenshot-ui-options-button {
   @extend %osd_button_flat;
   @extend .icon-button;
 }
